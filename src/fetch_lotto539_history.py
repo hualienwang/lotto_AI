@@ -75,12 +75,13 @@ def fetch_html(url):
             url,
             headers={"User-Agent": "Mozilla/5.0"},
             timeout=60,
-            verify=False,
         )
         response.raise_for_status()
         return response.text
     except requests.RequestException as exc:
-        raise RuntimeError("抓取歷史資料失敗，請稍後再試。") from exc
+        raise RuntimeError(
+            f"抓取台彩資料來源失敗（{type(exc).__name__}）：{exc}"
+        ) from exc
 
 
 def fetch_history_records(today=None):
@@ -99,12 +100,13 @@ def fetch_history_records(today=None):
             },
             headers={"User-Agent": "Mozilla/5.0"},
             timeout=60,
-            verify=False,
         )
         response.raise_for_status()
         payload = response.json()
     except requests.RequestException as exc:
-        raise RuntimeError("抓取歷史資料失敗，請稍後再試。") from exc
+        raise RuntimeError(
+            f"抓取台彩資料來源失敗（{type(exc).__name__}）：{exc}"
+        ) from exc
     except json.JSONDecodeError as exc:
         raise RuntimeError("抓取歷史資料格式錯誤，請稍後再試。") from exc
 

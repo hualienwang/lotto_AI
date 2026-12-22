@@ -10,7 +10,14 @@ from src.fetch_lotto539_history import save_history
 
 class DatabaseTest(unittest.TestCase):
     def test_connect_db_requires_database_url(self):
-        with patch.dict(os.environ, {"DATABASE_URL": ""}):
+        with patch.dict(
+            os.environ,
+            {
+                "DATABASE_URL": "",
+                "POSTGRES_URL": "",
+                "POSTGRES_URL_NON_POOLING": "",
+            },
+        ):
             with self.assertRaisesRegex(RuntimeError, "DATABASE_URL"):
                 connect_db()
 

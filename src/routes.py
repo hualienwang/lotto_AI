@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from flask import Blueprint, Response, g, jsonify, request
+from flask import Blueprint, Response, current_app, g, jsonify, request
 
 from .database import get_db, load_draws
 from .fetch_lotto539_history import (
@@ -74,6 +74,7 @@ def fetch_history():
         db = getattr(g, '_database', None)
         if db is not None:
             db.rollback()
+        current_app.logger.exception("Failed to fetch lottery history")
         return jsonify({'success': False, 'message': str(e)}), 500
 
 @api_bp.route('/api/next-period')
