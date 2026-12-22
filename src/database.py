@@ -10,9 +10,16 @@ load_dotenv()
 
 
 def connect_db():
-    database_url = os.getenv("DATABASE_URL")
+    database_url = (
+        os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or os.getenv("POSTGRES_URL_NON_POOLING")
+    )
     if not database_url:
-        raise RuntimeError("DATABASE_URL must be set to connect to PostgreSQL.")
+        raise RuntimeError(
+            "Set DATABASE_URL, POSTGRES_URL, or POSTGRES_URL_NON_POOLING "
+            "to connect to PostgreSQL."
+        )
 
     db = psycopg.connect(database_url, row_factory=dict_row)
     try:

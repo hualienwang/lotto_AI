@@ -31,6 +31,46 @@ class DatabaseTest(unittest.TestCase):
         self.assertEqual(2, connection.execute.call_count)
         connection.commit.assert_called_once()
 
+    @patch("src.database.psycopg.connect")
+    def test_connect_db_uses_vercel_postgres_url(self, connect):
+        connection = Mock()
+        connect.return_value = connection
+
+        with patch.dict(
+            os.environ,
+            {
+                "DATABASE_URL": "",
+                "POSTGRES_URL": "postgresql://user:pass@localhost/vercel",
+                "POSTGRES_URL_NON_POOLING": "",
+            },
+        ):
+            result = connect_db()
+
+        self.assertIs(result, connection)
+        connect.assert_called_once_with(
+            "postgresql://user:pass@localhost/vercel", row_factory=dict_row
+        )
+
+    @patch("src.database.psycopg.connect")
+    def test_connect_db_uses_non_pooling_url_as_fallback(self, connect):
+        connection = Mock()
+        connect.return_value = connection
+
+        with patch.dict(
+            os.environ,
+            {
+                "DATABASE_URL": "",
+                "POSTGRES_URL": "",
+                "POSTGRES_URL_NON_POOLING": "postgresql://user:pass@localhost/direct",
+            },
+        ):
+            result = connect_db()
+
+        self.assertIs(result, connection)
+        connect.assert_called_once_with(
+            "postgresql://user:pass@localhost/direct", row_factory=dict_row
+        )
+
     def test_save_history_counts_only_new_periods(self):
         connection = Mock()
         new_record = Mock()

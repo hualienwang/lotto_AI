@@ -130,7 +130,7 @@ vercel --prod
 
 ### 3. 設定 PostgreSQL
 
-先建立 PostgreSQL 資料庫（例如 Neon、Supabase 或 Vercel Postgres），並在本機與 Vercel 專案設定 `DATABASE_URL` 連線字串。密碼等憑證不要提交到 Git。
+先建立 PostgreSQL 資料庫（例如 Neon、Supabase 或 Vercel Postgres），並在本機與 Vercel 專案設定連線字串。程式依序讀取 `DATABASE_URL`、`POSTGRES_URL`、`POSTGRES_URL_NON_POOLING`；Vercel 常見的 `POSTGRES_URL` 可直接使用。密碼等憑證不要提交到 Git。
 
 本機 PowerShell 範例：
 
@@ -139,7 +139,7 @@ $env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=requi
 python app.py
 ```
 
-應用程式第一次連線時會建立 `history` 資料表及日期索引。部署到 Vercel 時，請在專案的 Environment Variables 設定相同的 `DATABASE_URL`，並重新部署。
+應用程式第一次連線時會建立 `history` 資料表及日期索引。部署到 Vercel 時，請在專案的 Environment Variables 設定上述其中一個資料庫連線變數，確認涵蓋 Production（以及需要時的 Preview/Development），再重新部署。
 
 ### 4. 匯入現有 SQLite 資料
 
@@ -169,7 +169,7 @@ python -m src.fetch_lotto539_history
 
 ### 2. PostgreSQL 連線失敗怎麼辦？
 
-確認 `DATABASE_URL` 已設定、連線憑證正確，且資料庫服務允許目前部署環境連線。PostgreSQL 不會再使用專案目錄中的 SQLite 檔案作為執行時資料庫。
+確認 `DATABASE_URL`、`POSTGRES_URL` 或 `POSTGRES_URL_NON_POOLING` 至少一個已設定在目前 Vercel 環境（Production/Preview），連線憑證正確，且資料庫服務允許部署環境連線。修改 Environment Variables 後需重新部署。PostgreSQL 不會再使用專案目錄中的 SQLite 檔案作為執行時資料庫。
 
 ## 授權
 
