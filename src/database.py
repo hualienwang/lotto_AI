@@ -1,29 +1,29 @@
 import os
+from dotenv import load_dotenv
 
 import psycopg
 from flask import g
 from psycopg.rows import dict_row
-
 from .utils import parse_numbers
+
+load_dotenv()
 
 
 def connect_db():
-    database_url = os.environ.get("DATABASE_URL")
+    database_url = os.getenv("DATABASE_URL")
     if not database_url:
         raise RuntimeError("DATABASE_URL must be set to connect to PostgreSQL.")
 
     db = psycopg.connect(database_url, row_factory=dict_row)
     try:
-        db.execute(
-            """
+        db.execute("""
             CREATE TABLE IF NOT EXISTS history (
                 "期別" TEXT PRIMARY KEY,
                 "開獎日" TEXT NOT NULL,
                 "大小順序" TEXT NOT NULL,
                 "頭獎中獎注數" INTEGER NOT NULL
             )
-            """
-        )
+            """)
         db.execute(
             'CREATE INDEX IF NOT EXISTS idx_history_draw_date ON history ("開獎日")'
         )

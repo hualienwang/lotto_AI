@@ -31,3 +31,4 @@ Thumbs.db
 # Local CSV exports
 prediction_history_*.csv
 *.csv
+.vercel
