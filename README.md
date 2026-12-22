@@ -7,7 +7,7 @@
 - 後端：Flask 3.0.0
 - 生產伺服器：Gunicorn 21.2.0
 - 資料來源：台彩官方 JSON API（不再依賴 Playwright / 瀏覽器）
-- 資料庫：SQLite（預設寫入系統暫存資料夾）
+- 資料庫：PostgreSQL（透過 `DATABASE_URL` 連線）
 - 部署平台：Vercel（Python runtime）
 - 專案結構：Flask Blueprint 分離 API / 頁面路由，靜態資源放在 static/
 
@@ -27,7 +27,7 @@
 ├── requirements.txt        # Python 相依套件
 ├── vercel.json             # Vercel 部署設定
 ├── src/
-│   ├── database.py         # SQLite 連線與資料庫路徑
+│   ├── database.py         # PostgreSQL 連線與 schema 初始化
 │   ├── fetch_lotto539_history.py  # 抓取歷史資料（官方 API）
 │   ├── pages.py            # 頁面 Blueprint（/、/history.html、/predict.html、/manual.html）
 │   ├── predictor.py        # 預測邏輯
@@ -92,7 +92,7 @@ Content-Type: application/json
 POST /api/fetch-history
 ```
 
-此路由會直接呼叫官方台彩 JSON API，並寫入 SQLite。
+此路由會直接呼叫官方台彩 JSON API，並寫入 PostgreSQL。
 
 ### 下一期期數
 
@@ -128,20 +128,34 @@ vercel login
 vercel --prod
 ```
 
-### 3. 資料庫寫入注意事項
+### 3. 設定 PostgreSQL
 
-Vercel 是 serverless 環境，檔案系統通常是暫時且可能是唯讀的。
+先建立 PostgreSQL 資料庫（例如 Neon、Supabase 或 Vercel Postgres），並在本機與 Vercel 專案設定 `DATABASE_URL` 連線字串。密碼等憑證不要提交到 Git。
 
-目前程式已改為：
+本機 PowerShell 範例：
 
-- 預設使用系統暫存資料夾中的 SQLite 檔案：`/tmp/lotto-539.db`
-- 若需要指定位置，可設定環境變數：
-
-```bash
-LOTTO_DB_PATH=/tmp/lotto-539.db
+```powershell
+$env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require"
+python app.py
 ```
 
-> 如果你要在 Vercel 上保留長期資料，建議改用外部資料庫（例如 Neon / Supabase / Vercel Postgres）。
+應用程式第一次連線時會建立 `history` 資料表及日期索引。部署到 Vercel 時，請在專案的 Environment Variables 設定相同的 `DATABASE_URL`，並重新部署。
+
+### 4. 匯入現有 SQLite 資料
+
+在設定好 `DATABASE_URL` 並安裝需求套件後，可將專案根目錄的 `lotto-539.db` 匯入 PostgreSQL：
+
+```powershell
+python migrate_sqlite_to_postgres.py
+```
+
+也可以透過 `--sqlite` 指定其他 SQLite 檔案。匯入會依期別新增或更新 PostgreSQL 記錄，可重複執行。
+
+歷史抓取 CLI 使用同一個資料庫設定：
+
+```powershell
+python -m src.fetch_lotto539_history
+```
 
 ## 重要變更說明
 
@@ -153,9 +167,9 @@ LOTTO_DB_PATH=/tmp/lotto-539.db
 
 因為 Vercel 的執行環境不適合依賴瀏覽器安裝與 headless browser。官方 API 可直接取得歷史資料，速度更穩定也更適合部署。
 
-### 2. Vercel 上資料會不會持久保存？
+### 2. PostgreSQL 連線失敗怎麼辦？
 
-不保證。serverless 環境的檔案可能會在重新啟動或部署後消失。若需要長期保存資料，請使用外部資料庫。
+確認 `DATABASE_URL` 已設定、連線憑證正確，且資料庫服務允許目前部署環境連線。PostgreSQL 不會再使用專案目錄中的 SQLite 檔案作為執行時資料庫。
 
 ## 授權
 

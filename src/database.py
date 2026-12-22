@@ -1,38 +1,46 @@
 import os
-import sqlite3
-from pathlib import Path
 
+import psycopg
 from flask import g
+from psycopg.rows import dict_row
 
 from .utils import parse_numbers
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATABASE = Path(os.environ.get('LOTTO_DB_PATH', PROJECT_ROOT / 'lotto-539.db'))
+
+def connect_db():
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL must be set to connect to PostgreSQL.")
+
+    db = psycopg.connect(database_url, row_factory=dict_row)
+    try:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS history (
+                "期別" TEXT PRIMARY KEY,
+                "開獎日" TEXT NOT NULL,
+                "大小順序" TEXT NOT NULL,
+                "頭獎中獎注數" INTEGER NOT NULL
+            )
+            """
+        )
+        db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_history_draw_date ON history ("開獎日")'
+        )
+        db.commit()
+    except Exception:
+        db.close()
+        raise
+
+    return db
 
 
 def get_db():
-    db = getattr(g, '_database', None)
+    db = getattr(g, "_database", None)
     if db is None:
-        DATABASE.parent.mkdir(parents=True, exist_ok=True)
-
-        db = g._database = sqlite3.connect(str(DATABASE))
-        db.row_factory = sqlite3.Row
-        
-        # Ensure the history table exists to prevent sqlite3.OperationalError
-        try:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS history (
-                    "期別" TEXT PRIMARY KEY,
-                    "開獎日" TEXT NOT NULL,
-                    "大小順序" TEXT NOT NULL,
-                    "頭獎中獎注數" INTEGER NOT NULL
-                )
-            """)
-            db.commit()
-        except Exception:
-            pass
-            
+        db = g._database = connect_db()
     return db
+
 
 def load_draws():
     db = get_db()
@@ -41,9 +49,9 @@ def load_draws():
     ).fetchall()
     return [
         {
-            'period': row['期別'],
-            'numbers': parse_numbers(row['大小順序']),
-            'draw_date': row['開獎日']
+            "period": row["期別"],
+            "numbers": parse_numbers(row["大小順序"]),
+            "draw_date": row["開獎日"],
         }
         for row in rows
     ]

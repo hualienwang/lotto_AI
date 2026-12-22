@@ -1,11 +1,9 @@
 from datetime import datetime
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 
 from .database import get_db, load_draws
 from .fetch_lotto539_history import (
-    DEFAULT_DB_PATH,
-    DEFAULT_URL,
     fetch_history_records,
     save_history,
 )
@@ -24,13 +22,14 @@ def get_history():
     params = []
     
     if start and end:
-        query += ' WHERE "期別" >= ? AND "期別" <= ?'
+        query += ' WHERE "期別" >= %s AND "期別" <= %s'
         params = [start, end]
     
     query += ' ORDER BY "期別" DESC'
     
-    if limit:
-        query += f' LIMIT {limit}'
+    if limit and limit > 0:
+        query += ' LIMIT %s'
+        params.append(limit)
     
     results = db.execute(query, params).fetchall()
     return jsonify([dict(row) for row in results])
@@ -42,19 +41,29 @@ def add_manual():
     
     try:
         db.execute(
-            'INSERT OR REPLACE INTO history ("期別", "大小順序", "開獎日", "頭獎中獎注數") VALUES (?, ?, ?, ?)',
+            """
+            INSERT INTO history ("期別", "大小順序", "開獎日", "頭獎中獎注數")
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT ("期別") DO UPDATE SET
+                "大小順序" = EXCLUDED."大小順序",
+                "開獎日" = EXCLUDED."開獎日",
+                "頭獎中獎注數" = EXCLUDED."頭獎中獎注數"
+            """,
             (data['period'], data['numbers'], data['draw_date'], data.get('prize_count', 0))
         )
         db.commit()
         return jsonify({'success': True})
     except Exception as e:
+        db.rollback()
         return jsonify({'success': False, 'message': str(e)})
 
 @api_bp.route('/api/fetch-history', methods=['POST'])
 def fetch_history():
     try:
         records = fetch_history_records()
-        inserted_count = save_history(DEFAULT_DB_PATH, records)
+        db = get_db()
+        inserted_count = save_history(db, records)
+        db.commit()
         return jsonify({
             'success': True,
             'message': f'抓取 {len(records)} 筆資料，新增 {inserted_count} 筆。',
@@ -62,6 +71,9 @@ def fetch_history():
             'inserted_count': inserted_count,
         })
     except Exception as e:
+        db = getattr(g, '_database', None)
+        if db is not None:
+            db.rollback()
         return jsonify({'success': False, 'message': str(e)}), 500
 
 @api_bp.route('/api/next-period')

@@ -1,41 +1,51 @@
 #!/usr/bin/env python3
+import argparse
 import csv
-import sqlite3
 from pathlib import Path
 
+from psycopg import sql
 
-def export_sqlite_to_csv(db_path: Path, csv_path: Path, table_name: str = 'history') -> None:
-    db_path = db_path.resolve()
+from src.database import connect_db
+
+
+def export_postgres_to_csv(csv_path: Path, table_name: str = "history") -> None:
     csv_path = csv_path.resolve()
+    db = connect_db()
+    try:
+        with db.cursor() as cursor:
+            cursor.execute(
+                sql.SQL("SELECT * FROM {} ORDER BY {} DESC").format(
+                    sql.Identifier(table_name), sql.Identifier("期別")
+                )
+            )
+            rows = cursor.fetchall()
+            if not rows:
+                raise ValueError(f"No rows found in table: {table_name}")
 
-    if not db_path.exists():
-        raise FileNotFoundError(f'Database not found: {db_path}')
+            headers = [description.name for description in cursor.description]
+    finally:
+        db.close()
 
-    with sqlite3.connect(str(db_path)) as conn:
-        cursor = conn.cursor()
-        cursor.execute(f'SELECT * FROM "{table_name}" ORDER BY "期別" DESC')
-        rows = cursor.fetchall()
-        if not rows:
-            raise ValueError(f'No rows found in table: {table_name}')
+    size_order_index = headers.index("大小順序") if "大小順序" in headers else None
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", encoding="utf-8-sig", newline="") as csv_file:
+        writer = csv.writer(csv_file)
+        writer.writerow(headers)
+        for row in rows:
+            values = list(row.values())
+            if size_order_index is not None and values[size_order_index] is not None:
+                values[size_order_index] = values[size_order_index].replace(" ", ",")
+            writer.writerow(values)
 
-        headers = [description[0] for description in cursor.description]
-        size_order_index = headers.index('大小順序') if '大小順序' in headers else None
-
-        csv_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(csv_path, 'w', encoding='utf-8-sig', newline='') as csv_file:
-            writer = csv.writer(csv_file)
-            writer.writerow(headers)
-            for row in rows:
-                row = list(row)
-                if size_order_index is not None and row[size_order_index] is not None:
-                    row[size_order_index] = row[size_order_index].replace(' ', ',')
-                writer.writerow(row)
-
-    print(f'Exported {len(rows)} rows from {db_path.name} to {csv_path.name}')
+    print(f"Exported {len(rows)} rows from PostgreSQL to {csv_path.name}")
 
 
-if __name__ == '__main__':
-    base = Path(__file__).parent
-    default_db = base / 'lotto-539.db'
-    default_csv = base / 'lotto-539.csv'
-    export_sqlite_to_csv(default_db, default_csv)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Export PostgreSQL records to CSV.")
+    parser.add_argument(
+        "--csv",
+        default=str(Path(__file__).parent / "lotto-539.csv"),
+        help="Output CSV path",
+    )
+    args = parser.parse_args()
+    export_postgres_to_csv(Path(args.csv))

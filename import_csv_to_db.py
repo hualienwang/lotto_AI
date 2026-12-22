@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-import sqlite3
+import argparse
 import csv
+import re
 from pathlib import Path
 
+from src.database import connect_db
+
+
 def parse_numbers(numbers_text):
-    """Parse a string of numbers into a list of integers."""
-    import re
     numbers = []
-    for value in re.split(r'[\s,，]+', str(numbers_text).strip()):
+    for value in re.split(r"[\s,，]+", str(numbers_text).strip()):
         if not value:
             continue
         try:
@@ -18,93 +20,66 @@ def parse_numbers(numbers_text):
             numbers.append(number)
     return numbers
 
-def import_csv_to_db(csv_path, db_path):
-    """Import CSV file data to SQLite database."""
-    print(f"Importing {csv_path} to {db_path}...")
-    
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
-    
-    # Ensure table exists
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS history (
-            "期別" TEXT PRIMARY KEY,
-            "開獎日" TEXT NOT NULL,
-            "大小順序" TEXT NOT NULL,
-            "頭獎中獎注數" INTEGER NOT NULL
-        )
-    """)
-    
-    imported = 0
-    updated = 0
-    
-    with open(csv_path, 'r', encoding='utf-8-sig') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            try:
-                # Extract data
-                period = row['期別'].strip()
-                draw_date = row['開獎日期'].strip()
-                
-                # Parse award numbers (獎號1 to 獎號5)
-                numbers = []
-                for i in range(1, 6):
-                    col_name = f'獎號{i}'
-                    if col_name in row and row[col_name].strip():
-                        numbers.extend(parse_numbers(row[col_name]))
-                
-                # Sort numbers and create sorted string
-                numbers = sorted(set(numbers))
-                sorted_numbers = ','.join(f'{n:02d}' for n in numbers)
-                
-                # Get 頭獎中獎注數 (default to 0 if not available)
-                head_prize_count = 0
-                try:
-                    head_prize_count = int(row.get('頭獎中獎注數', 0) or 0)
-                except (ValueError, TypeError):
-                    head_prize_count = 0
-                
-                # Try to insert, if exists then update
-                cursor.execute(
-                    """INSERT OR REPLACE INTO history 
-                       ("期別", "開獎日", "大小順序", "頭獎中獎注數") 
-                       VALUES (?, ?, ?, ?)""",
-                    (period, draw_date, sorted_numbers, head_prize_count)
-                )
-                
-                # Check if this was an insert or update
-                cursor.execute("SELECT changes()")
-                if cursor.fetchone()[0] > 0:
-                    imported += 1
-                else:
-                    updated += 1
-                    
-                print(f"  期別: {period}, 日期: {draw_date}, 號碼: {sorted_numbers}")
-                    
-            except Exception as e:
-                print(f"  ERROR processing row: {row}")
-                print(f"  {e}")
-    
-    conn.commit()
-    
-    # Show final sorted data
-    print(f"\nImported: {imported} records")
-    print(f"Updated: {updated} records")
-    print(f"\nFinal data (sorted by 期別 descending):")
-    
-    cursor.execute("SELECT * FROM history ORDER BY 期別 DESC")
-    rows = cursor.fetchall()
-    for row in rows:
-        print(f"  {row}")
-    
-    conn.close()
 
-if __name__ == '__main__':
-    db_path = Path(__file__).parent / 'lotto-539.db'
-    
-    # Import both CSV files
-    import_csv_to_db(Path(__file__).parent / '今彩539_2022.csv', db_path)
-    print("\n" + "="*60 + "\n")
-    import_csv_to_db(Path(__file__).parent / '今彩539_2023.csv', db_path)
-    
-    print("\n✅ All data imported successfully!")
+def import_csv_to_db(csv_path):
+    csv_path = Path(csv_path)
+    print(f"Importing {csv_path} to PostgreSQL...")
+
+    db = connect_db()
+    processed = 0
+    try:
+        with csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+            for row in csv.DictReader(csv_file):
+                try:
+                    period = row["期別"].strip()
+                    draw_date = row["開獎日期"].strip()
+                    numbers = []
+                    for index in range(1, 6):
+                        value = row.get(f"獎號{index}", "").strip()
+                        if value:
+                            numbers.extend(parse_numbers(value))
+
+                    sorted_numbers = ",".join(
+                        f"{number:02d}" for number in sorted(set(numbers))
+                    )
+                    try:
+                        prize_count = int(row.get("頭獎中獎注數", 0) or 0)
+                    except (TypeError, ValueError):
+                        prize_count = 0
+                except (KeyError, TypeError, ValueError) as exc:
+                    print(f"Skipping invalid row {row}: {exc}")
+                    continue
+
+                db.execute(
+                    """
+                    INSERT INTO history ("期別", "開獎日", "大小順序", "頭獎中獎注數")
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT ("期別") DO UPDATE SET
+                        "開獎日" = EXCLUDED."開獎日",
+                        "大小順序" = EXCLUDED."大小順序",
+                        "頭獎中獎注數" = EXCLUDED."頭獎中獎注數"
+                    """,
+                    (period, draw_date, sorted_numbers, prize_count),
+                )
+                processed += 1
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    print(f"Processed {processed} records.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Import a CSV file into PostgreSQL.")
+    parser.add_argument(
+        "csv_path",
+        nargs="?",
+        default=str(Path(__file__).parent / "lotto-539.csv"),
+        help="CSV file to import",
+    )
+    args = parser.parse_args()
+    import_csv_to_db(args.csv_path)

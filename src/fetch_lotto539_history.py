@@ -1,15 +1,13 @@
 import argparse
 import json
-import sqlite3
 from datetime import date
 from html.parser import HTMLParser
-from pathlib import Path
 
 import requests
 
+from .database import connect_db
+
 BASE_URL = "https://www.taiwanlottery.com/lotto/result/traditional"
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DB_PATH = PROJECT_ROOT / "lotto-539.db"
 
 
 def shift_month(day, month_delta):
@@ -176,54 +174,35 @@ def parse_history(html):
     return records
 
 
-def resolve_db_path(db_path):
-    if not db_path:
-        return DEFAULT_DB_PATH
-
-    db_path = Path(db_path)
-    if not db_path.is_absolute():
-        db_path = PROJECT_ROOT / db_path
-    return db_path
-
-
-def save_history(db_path, records):
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS history (
-                "期別" TEXT PRIMARY KEY,
-                "開獎日" TEXT NOT NULL,
-                "大小順序" TEXT NOT NULL,
-                "頭獎中獎注數" INTEGER NOT NULL
-            )
-            """)
-        conn.execute(
-            'CREATE INDEX IF NOT EXISTS idx_history_draw_date ON history ("開獎日")'
-        )
-        before_count = conn.total_changes
-        conn.executemany(
+def save_history(db, records):
+    inserted_count = 0
+    for record in records:
+        inserted = db.execute(
             """
-            INSERT OR IGNORE INTO history ("期別", "開獎日", "大小順序", "頭獎中獎注數")
-            VALUES (:期別, :開獎日, :大小順序, :頭獎中獎注數)
+            INSERT INTO history ("期別", "開獎日", "大小順序", "頭獎中獎注數")
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT ("期別") DO NOTHING
+            RETURNING "期別"
             """,
-            records,
-        )
-        return conn.total_changes - before_count
+            (
+                record["期別"],
+                record["開獎日"],
+                record["大小順序"],
+                record["頭獎中獎注數"],
+            ),
+        ).fetchone()
+        inserted_count += inserted is not None
+    return inserted_count
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="抓取台彩今彩539歷史資料並寫入 SQLite。"
+        description="抓取台彩今彩539歷史資料並寫入 PostgreSQL。"
     )
     parser.add_argument(
         "--url",
         default="",
         help="(選填) 台彩查詢網址。若留空則使用官方 API 取得歷史資料。",
-    )
-    parser.add_argument(
-        "--db",
-        default="",
-        help="輸出的 SQLite 資料庫路徑，預設為 lotto-539.db",
     )
     args = parser.parse_args()
 
@@ -233,12 +212,14 @@ def main():
     else:
         records = fetch_history_records()
 
-    db_path = resolve_db_path(args.db)
-    inserted_count = save_history(db_path, records)
+    db = connect_db()
+    try:
+        inserted_count = save_history(db, records)
+        db.commit()
+    finally:
+        db.close()
 
-    print(
-        f"抓取 {len(records)} 筆資料，新增 {inserted_count} 筆到 {db_path} 的 history 表。"
-    )
+    print(f"抓取 {len(records)} 筆資料，新增 {inserted_count} 筆到 PostgreSQL。")
     print(f"最新期別：{records[0]['期別']}，最早期別：{records[-1]['期別']}")
 
 
