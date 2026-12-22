@@ -103,6 +103,16 @@ def fetch_history_records(today=None):
         )
         response.raise_for_status()
         payload = response.json()
+    except requests.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code == 403:
+            raise RuntimeError(
+                "台彩官方 API 拒絕此部署環境的請求（HTTP 403）。請在本機設定 "
+                "Vercel Production 的 DATABASE_URL，再執行 "
+                "`python -m src.fetch_lotto539_history` 同步資料。"
+            ) from exc
+        raise RuntimeError(
+            f"抓取台彩資料來源失敗（{type(exc).__name__}）：{exc}"
+        ) from exc
     except requests.RequestException as exc:
         raise RuntimeError(
             f"抓取台彩資料來源失敗（{type(exc).__name__}）：{exc}"

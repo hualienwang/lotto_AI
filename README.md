@@ -141,6 +141,15 @@ python app.py
 
 應用程式第一次連線時會建立 `history` 資料表及日期索引。部署到 Vercel 時，請在專案的 Environment Variables 設定上述其中一個資料庫連線變數，確認涵蓋 Production（以及需要時的 Preview/Development），再重新部署。
 
+台彩官方 API 可能拒絕 Vercel 的伺服器請求（HTTP 403）。遇到此情況，請從可連線的本機手動同步，並將 `DATABASE_URL` 設為 Vercel Production 的 PostgreSQL 連線字串，而不是本機資料庫：
+
+```powershell
+$env:DATABASE_URL = "Vercel Production PostgreSQL connection string"
+python -m src.fetch_lotto539_history
+```
+
+此命令會從本機連線台彩 API，並將最近三個月的紀錄寫入 Production 資料庫；重複執行不會重複新增相同期別。不要將連線字串提交到 Git。
+
 ### 4. 匯入現有 SQLite 資料
 
 在設定好 `DATABASE_URL` 並安裝需求套件後，可將專案根目錄的 `lotto-539.db` 匯入 PostgreSQL：

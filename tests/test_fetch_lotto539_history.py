@@ -17,6 +17,18 @@ class FetchHistoryTest(unittest.TestCase):
         ):
             fetch_history_records()
 
+    @patch("src.fetch_lotto539_history.requests.get")
+    def test_api_forbidden_error_explains_local_sync(self, get):
+        response = requests.Response()
+        response.status_code = 403
+        get.side_effect = requests.HTTPError("403 Forbidden", response=response)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"HTTP 403.*Vercel Production.*python -m src\.fetch_lotto539_history",
+        ):
+            fetch_history_records()
+
 
 if __name__ == "__main__":
     unittest.main()
